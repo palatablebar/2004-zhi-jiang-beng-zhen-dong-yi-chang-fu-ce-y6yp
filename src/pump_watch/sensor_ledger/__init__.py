@@ -1,0 +1,1 @@
+"""Sensor ledger domain."""
