@@ -13,10 +13,12 @@ def main(argv=None):
     parser.add_argument('--file', type=Path, help='自有交班证据 JSON，默认预置演练')
     parser.add_argument('--state', type=Path, default=Path('.state') / 'receipts.sqlite3')
     commands = parser.add_subparsers(dest='action', required=True)
-    for action in ('preview', 'issue', 'export', 'compare'):
+    for action in ('preview', 'issue', 'export', 'compare', 'renew'):
         sub = commands.add_parser(action)
         sub.add_argument('--capacity', type=int)
         sub.add_argument('--limit', type=float)
+        if action in ('issue', 'renew', 'export'):
+            sub.add_argument('--carried', type=Path, help='跨班续签工作 JSON（对象数组）')
         if action == 'issue':
             sub.add_argument('--fingerprint', required=True)
             sub.add_argument('--expected')
@@ -36,14 +38,23 @@ def main(argv=None):
             result = {'receipt': row.brief(), 'plan': row.plan}
         else:
             bench = Workbench(json.loads(args.file.read_text())) if args.file else Workbench.fixture()
+            carried = json.loads(args.carried.read_text()) if getattr(args, 'carried', None) else None
             if args.action == 'audit':
                 result = bench.audit
             elif args.action == 'compare':
                 result = bench.compare(args.capacity, args.limit)
             elif args.action == 'profile':
                 result = bench.data_profile()
+            elif args.action == 'renew':
+                if carried is None:
+                    raise ValueError('renew 必须通过 --carried 提供续签工作')
+                plan, fingerprint = bench.renew(carried, args.capacity, args.limit)
+                result = {'plan': plan, 'fingerprint': fingerprint}
             else:
-                plan, fingerprint = bench.preview(args.capacity, args.limit)
+                if carried is not None:
+                    plan, fingerprint = bench.renew(carried, args.capacity, args.limit)
+                else:
+                    plan, fingerprint = bench.preview(args.capacity, args.limit)
                 if args.action == 'export':
                     sys.stdout.write(export_plan(plan))
                     return 0

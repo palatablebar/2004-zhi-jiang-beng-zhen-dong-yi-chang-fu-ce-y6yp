@@ -18,10 +18,23 @@ class Preview(BaseModel):
     limit: float | None = None
 
 
+class CarriedWork(BaseModel):
+    ticket: str
+    group: str
+    status: str
+    receipt: str | None = None
+    units: int = 1
+
+
 class Issue(Preview):
     fingerprint: str
     expected: str | None = None
     operator: str
+    carried_work: list[CarriedWork] | None = None
+
+
+class Renew(Preview):
+    carried_work: list[CarriedWork]
 
 
 @lru_cache(maxsize=1)
@@ -91,10 +104,28 @@ def compare_plan(capacity: int | None = None, limit: float | None = None):
         raise HTTPException(422, str(exc)) from exc
 
 
+@app.post('/api/plan/renew')
+def renew(request: Renew):
+    try:
+        plan, fingerprint = work().renew(
+            [item.model_dump() for item in request.carried_work],
+            request.capacity, request.limit)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    head = register().head()
+    return {'plan': plan, 'fingerprint': fingerprint,
+            'active': head.fingerprint if head else None}
+
+
 @app.post('/api/plan/issue')
 def issue(request: Issue):
-    result, _ = prepared(request.capacity, request.limit)
     try:
+        if request.carried_work is not None:
+            result, _ = work().renew(
+                [item.model_dump() for item in request.carried_work],
+                request.capacity, request.limit)
+        else:
+            result, _ = prepared(request.capacity, request.limit)
         receipt, created = register().commit(result, request.fingerprint, request.expected, request.operator)
     except WriteConflict as exc:
         raise HTTPException(409, str(exc)) from exc

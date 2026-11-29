@@ -35,21 +35,25 @@ def wanted(row, result, limit, slack):
                      round(score, 6), int(requested), route, held, result.novelty)
 
 
-def assemble(rows, model, capacity, limit, slack):
+def build_candidates(rows, model, limit, slack):
     candidates = [wanted(row, predict(model, row), limit, slack) for row in rows]
-    notes = {}
     if SPEC['code'] in {'2007', '2009'}:
         grouped = group(candidates, 'group')
+        notes = {}
         for row in candidates:
             members = grouped[row.group]
             if len(members) != 2 or any(member.held for member in members):
                 notes[row.ticket] = '同组证据不完整或仍有异常'
         candidates = [replace(row, held=row.held or notes.get(row.ticket)) for row in candidates]
+    return candidates
+
+
+def plan_candidates(candidates, capacity):
     decision = choose(candidates, capacity)
     if isinstance(decision, tuple):
         approved, notes = decision
     else:
-        approved = decision
+        approved, notes = decision, {}
     overhead = 2 * len({row.group for row in candidates if approved.get(row.ticket)}) if SPEC['code'] == '2013' else 0
     if any(qty < 0 for qty in approved.values()) or sum(approved.values()) + overhead > capacity:
         raise RuntimeError('计划超出本班额度')
@@ -63,4 +67,9 @@ def assemble(rows, model, capacity, limit, slack):
         output.append({'ticket': row.ticket, 'zone': row.zone, 'group': row.group, 'status': status,
                        'prediction': row.value, 'score': row.score, 'requested': row.requested,
                        'units': qty, 'reason': reason, 'readings': list(row.raw), 'route': row.route})
+    return output, overhead
+
+
+def assemble(rows, model, capacity, limit, slack):
+    output, _ = plan_candidates(build_candidates(rows, model, limit, slack), capacity)
     return output
